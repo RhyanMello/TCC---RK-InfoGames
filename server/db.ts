@@ -70,6 +70,11 @@ db.exec(`
     data TEXT NOT NULL,
     descricao TEXT NOT NULL DEFAULT ''
   );
+
+  CREATE TABLE IF NOT EXISTS meta (
+    chave TEXT PRIMARY KEY,
+    valor TEXT NOT NULL
+  );
 `);
 
 /** Busca o cliente pelo nome (sem diferenciar maiúsculas) ou cadastra um novo. */
@@ -135,6 +140,57 @@ function seed() {
   insServico.run(clienteIds[4], 'Informática', 12000, isoDaysAgo(14), 'Configuração de rede');
   insServico.run(clienteIds[5], 'Visita técnica', 9000, isoDaysAgo(18), 'Visita técnica para diagnóstico');
   insServico.run(clienteIds[0], 'Manutenção', 22000, isoDaysAgo(37), 'Manutenção em notebook');
+
+  registrarExemplo(isoDaysAgo(0));
+}
+
+// Os dados de exemplo são gravados com datas relativas ao dia em que o banco foi criado. Sem ajuste,
+// passado um mês o Faturamento Mensal (que mostra o mês atual) ficaria zerado. Por isso guardamos a
+// data do seed e, a cada inicialização, avançamos as datas desses registros até o dia de hoje.
+// Registros cadastrados depois pelo usuário (ids maiores) não são alterados.
+const TABELAS_EXEMPLO = ['vendas', 'despesas', 'servicos'] as const;
+
+const getMeta = (chave: string) =>
+  (db.prepare('SELECT valor FROM meta WHERE chave = ?').get(chave) as { valor: string } | undefined)?.valor;
+const setMeta = (chave: string, valor: string) =>
+  db.prepare('INSERT INTO meta (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor').run(chave, valor);
+
+function registrarExemplo(data: string) {
+  setMeta('exemplo_data', data);
+  for (const t of TABELAS_EXEMPLO) {
+    const { max } = db.prepare(`SELECT IFNULL(MAX(id), 0) AS max FROM ${t}`).get() as { max: number };
+    setMeta(`exemplo_max_${t}`, String(max));
+  }
+}
+
+/** Bancos criados antes desta versão: se ainda tiverem só os dados de exemplo, passam a ser atualizados também. */
+function detectarExemploAntigo() {
+  if (getMeta('exemplo_data')) return;
+  const n = (t: string) => (db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n;
+  if (n('usuarios') === 0 || n('vendas') !== 15 || n('despesas') !== 5 || n('servicos') !== 7) return;
+  const { d } = db.prepare('SELECT MAX(data) AS d FROM vendas').get() as { d: string };
+  registrarExemplo(d);
+}
+
+function atualizarDatasExemplo() {
+  const desde = getMeta('exemplo_data');
+  const hoje = isoDaysAgo(0);
+  if (!desde || desde >= hoje) return;
+  const dias = Math.round((Date.parse(hoje) - Date.parse(desde)) / 86_400_000);
+  db.exec('BEGIN');
+  try {
+    for (const t of TABELAS_EXEMPLO) {
+      const max = Number(getMeta(`exemplo_max_${t}`) ?? 0);
+      db.prepare(`UPDATE ${t} SET data = date(data, ?) WHERE id <= ?`).run(`+${dias} days`, max);
+    }
+    setMeta('exemplo_data', hoje);
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
 }
 
 seed();
+detectarExemploAntigo();
+atualizarDatasExemplo();

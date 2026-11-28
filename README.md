@@ -20,6 +20,8 @@ npm run dev
 - API: http://localhost:3001 (o Vite redireciona `/api` para ela)
 
 Na primeira execução o banco é criado e preenchido com dados de exemplo.
+A cada inicialização as datas desses exemplos avançam até o dia atual, para o Faturamento Mensal
+sempre ter dados no mês corrente (o que você cadastrar depois não é alterado).
 Usuário de teste: **silas** / senha **rk123**.
 
 Para recomeçar com o banco limpo, pare o servidor e apague `data/rk.db`.
